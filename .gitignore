@@ -1,0 +1,16 @@
+# Python caches and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+
+# Local runtime state and generated graphs
+.workflow-graph/
+.tmp_target_project/
+*.sqlite
+
+# Generated MCP client config output
+mcp-config/
+
+# OS/editor noise
+.DS_Store
+Thumbs.db

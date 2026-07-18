@@ -1,0 +1,8 @@
+services:
+  graph-api:
+    build: .
+    ports: ["3333:3333"]
+    environment:
+      GRAPH_DB: /app/db/graph.sqlite
+    volumes:
+      - ./db:/app/db

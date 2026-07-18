@@ -1,0 +1,924 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local Code Graph</title>
+<style>
+:root{
+	--bg:#0b0f12;
+	--panel:#12181d;
+	--panel-strong:#171f25;
+	--line:#27313a;
+	--text:#eef2e7;
+	--muted:#9eb0a3;
+	--accent:#d9b28c;
+	--accent-soft:rgba(217,178,140,.16);
+	--file:#69c1ff;
+	--symbol:#9f8cff;
+	--module:#f0c06b;
+	--result:#68dea9;
+	--edge:#6c7a86;
+	--edge-calls:#d9b28c;
+	--edge-imports:#7fb7ff;
+	--edge-contains:#7ed5a6;
+}
+*{box-sizing:border-box}
+body{
+	margin:0;
+	min-height:100vh;
+	color:var(--text);
+	background:
+		radial-gradient(circle at top left, rgba(103,140,128,.14), transparent 30%),
+		radial-gradient(circle at top right, rgba(217,178,140,.1), transparent 28%),
+		linear-gradient(180deg, #090c0f 0%, var(--bg) 100%);
+	font:14px/1.45 Georgia, "Times New Roman", serif;
+}
+.app{
+	display:grid;
+	grid-template-columns:320px minmax(0,1fr) 340px;
+	height:100vh;
+}
+.panel{
+	border-color:var(--line);
+	background:linear-gradient(180deg, rgba(20,26,31,.95), rgba(12,17,20,.95));
+	backdrop-filter:blur(12px);
+}
+.left{
+	border-right:1px solid var(--line);
+	padding:22px 18px;
+	overflow:auto;
+}
+.right{
+	border-left:1px solid var(--line);
+	padding:22px 18px;
+	overflow:auto;
+}
+.brand{
+	margin:0 0 6px;
+	font-size:24px;
+	letter-spacing:.02em;
+}
+.subhead,.muted{color:var(--muted)}
+.subhead{margin:0 0 18px;max-width:28ch}
+.controls{display:grid;gap:8px;margin-bottom:18px}
+input,button{
+	width:100%;
+	border-radius:12px;
+	border:1px solid var(--line);
+	padding:11px 12px;
+	background:var(--panel-strong);
+	color:var(--text);
+	font:inherit;
+}
+button{
+	cursor:pointer;
+	text-align:left;
+	transition:transform .15s ease, border-color .15s ease, background .15s ease;
+}
+button:hover{transform:translateY(-1px);border-color:#40505d;background:#1b242c}
+.button-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.card{
+	margin:14px 0;
+	padding:14px;
+	border:1px solid var(--line);
+	border-radius:18px;
+	background:rgba(19,25,30,.88);
+	box-shadow:0 12px 30px rgba(0,0,0,.22);
+}
+.summary-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.stat{
+	padding:12px;
+	border-radius:14px;
+	background:rgba(255,255,255,.02);
+	border:1px solid rgba(255,255,255,.04);
+}
+.stat strong{display:block;font-size:18px;color:var(--text)}
+.stat span{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.08em}
+.legend,.meta-list,.edge-list,.node-list{display:grid;gap:8px}
+.legend-item,.meta-item,.edge-item,.node-item{
+	padding:10px 12px;
+	border-radius:14px;
+	border:1px solid rgba(255,255,255,.05);
+	background:rgba(255,255,255,.025);
+}
+.legend-item{display:flex;align-items:center;gap:10px}
+.swatch{width:12px;height:12px;border-radius:999px;display:inline-block}
+.graph-wrap{
+	position:relative;
+	padding:20px;
+	overflow:hidden;
+}
+.graph-shell{
+	height:100%;
+	border:1px solid var(--line);
+	border-radius:28px;
+	background:
+		linear-gradient(180deg, rgba(255,255,255,.02), rgba(255,255,255,0)),
+		radial-gradient(circle at center, rgba(217,178,140,.08), transparent 30%),
+		#0d1217;
+	box-shadow:inset 0 1px 0 rgba(255,255,255,.03), 0 18px 40px rgba(0,0,0,.24);
+	overflow:hidden;
+}
+.graph-topbar{
+	display:flex;
+	align-items:center;
+	justify-content:space-between;
+	padding:16px 18px 8px;
+}
+.graph-topbar h2{margin:0;font-size:16px;letter-spacing:.05em;text-transform:uppercase}
+.graph-topbar p{margin:4px 0 0;color:var(--muted)}
+.graph-actions{display:flex;align-items:center;gap:8px}
+.ghost-button{
+	width:auto;
+	padding:8px 10px;
+	border-radius:999px;
+	background:rgba(255,255,255,.03);
+	font-size:12px;
+}
+svg{
+	width:100%;
+	height:calc(100vh - 96px);
+	display:block;
+}
+.edge{stroke:var(--edge);stroke-width:1.5;opacity:.55}
+.edge.calls{stroke:var(--edge-calls);opacity:.8}
+.edge.imports{stroke:var(--edge-imports)}
+.edge.contains{stroke:var(--edge-contains)}
+.edge.active{stroke-width:2.6;opacity:1}
+.layer-link{stroke:rgba(217,178,140,.68);stroke-width:2.4;fill:none;opacity:.78}
+.layer-link-label{fill:#d8c3b0;font:11px/1.2 Georgia, "Times New Roman", serif}
+.label{
+	fill:#d9e2d7;
+	font:12px/1.2 Georgia, "Times New Roman", serif;
+}
+.layer-card{fill:rgba(27,33,39,.96);stroke:rgba(255,255,255,.08);stroke-width:1.1}
+.layer-card.active{stroke:rgba(217,178,140,.55);stroke-width:1.8}
+.layer-accent{fill:rgba(217,178,140,.85)}
+.layer-title{fill:#f2f3ea;font:600 24px/1.2 Georgia, "Times New Roman", serif}
+.layer-kicker{fill:#8ccfb6;font:10px/1 Georgia, "Times New Roman", serif;letter-spacing:.18em;text-transform:uppercase}
+.layer-meta{fill:#9eb0a3;font:11px/1.2 Georgia, "Times New Roman", serif}
+.layer-body{fill:#c8d1c7;font:12px/1.4 Georgia, "Times New Roman", serif}
+.node{cursor:pointer;stroke:rgba(255,255,255,.75);stroke-width:1.2;transition:transform .15s ease}
+.node.file{fill:var(--file)}
+.node.symbol{fill:var(--symbol)}
+.node.module{fill:var(--module)}
+.node.result{fill:var(--result)}
+.node.active{stroke:var(--accent);stroke-width:2.4}
+.hint{
+	color:var(--muted);
+	margin:0 0 16px;
+}
+.pill{
+	display:inline-flex;
+	align-items:center;
+	gap:8px;
+	padding:6px 10px;
+	border-radius:999px;
+	background:var(--accent-soft);
+	color:#f0d8be;
+	border:1px solid rgba(217,178,140,.22);
+	font-size:12px;
+}
+.tooltip{
+	position:absolute;
+	pointer-events:none;
+	min-width:220px;
+	max-width:320px;
+	padding:12px 14px;
+	border-radius:16px;
+	border:1px solid rgba(217,178,140,.28);
+	background:rgba(11,15,18,.96);
+	box-shadow:0 18px 40px rgba(0,0,0,.32);
+	opacity:0;
+	transform:translateY(6px);
+	transition:opacity .12s ease, transform .12s ease;
+}
+.tooltip.visible{opacity:1;transform:translateY(0)}
+.tooltip strong{display:block;font-size:15px;margin-bottom:4px}
+.tooltip .muted{font-size:12px}
+.section-title{margin:0 0 10px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.12em}
+.detail-title{margin:0 0 4px;font-size:22px}
+.detail-type{margin-bottom:14px}
+.empty{color:var(--muted);font-style:italic}
+@media (max-width: 1180px){
+	.app{grid-template-columns:300px minmax(0,1fr)}
+	.right{display:none}
+}
+@media (max-width: 800px){
+	.app{grid-template-columns:1fr}
+	.left{border-right:none;border-bottom:1px solid var(--line)}
+	.graph-wrap{padding:14px}
+	svg{height:62vh}
+}
+</style>
+</head>
+<body>
+<div class="app">
+	<aside class="panel left">
+		<h1 class="brand">Local Code Graph</h1>
+		<p class="subhead">Browse structure, calls, imports, and file neighborhoods with immediate context on hover and click.</p>
+
+		<div class="controls">
+			<input id="search" placeholder="Find a symbol, file, or intent">
+			<div class="button-row">
+				<button id="searchButton" type="button">Search graph</button>
+				<button id="overviewButton" type="button">Show overview</button>
+			</div>
+		</div>
+
+		<div class="card">
+			<div class="section-title">Snapshot</div>
+			<div class="summary-grid">
+				<div class="stat"><span>Nodes</span><strong id="nodeCount">0</strong></div>
+				<div class="stat"><span>Edges</span><strong id="edgeCount">0</strong></div>
+			</div>
+			<div id="summary" class="muted">Loading graph data...</div>
+		</div>
+
+		<div class="card">
+			<div class="section-title">Legend</div>
+			<div class="legend">
+				<div class="legend-item"><span class="swatch" style="background:var(--file)"></span><span>File node</span></div>
+				<div class="legend-item"><span class="swatch" style="background:var(--symbol)"></span><span>Symbol node</span></div>
+				<div class="legend-item"><span class="swatch" style="background:var(--module)"></span><span>Module node</span></div>
+				<div class="legend-item"><span class="swatch" style="background:var(--edge-calls)"></span><span>CALLS edge</span></div>
+				<div class="legend-item"><span class="swatch" style="background:var(--edge-imports)"></span><span>IMPORTS edge</span></div>
+				<div class="legend-item"><span class="swatch" style="background:var(--edge-contains)"></span><span>CONTAINS edge</span></div>
+			</div>
+		</div>
+
+		<div class="card">
+			<div class="section-title">Visible nodes</div>
+			<div id="list" class="node-list"></div>
+		</div>
+	</aside>
+
+	<main class="graph-wrap">
+		<div class="graph-shell">
+			<div class="graph-topbar">
+				<div>
+					<h2>Neighborhood View</h2>
+					<p id="graphTitle">Click a node to inspect its connected neighborhood.</p>
+				</div>
+				<div class="graph-actions">
+					<button id="resetViewButton" class="ghost-button" type="button">Reset view</button>
+					<div class="pill" id="focusPill">Overview</div>
+				</div>
+			</div>
+			<svg id="graph" viewBox="0 0 1100 760" aria-label="Graph visualization"></svg>
+		</div>
+		<div id="tooltip" class="tooltip"></div>
+	</main>
+
+	<aside class="panel right">
+		<div class="section-title">Node details</div>
+		<div id="details">
+			<p class="hint">Select a node to see its metadata, source location, and connected edges.</p>
+			<div class="empty">No node selected.</div>
+		</div>
+	</aside>
+</div>
+
+<script>
+let latest = { nodes: [], edges: [] };
+let focusNodeId = null;
+let currentQuery = '';
+let viewportTransform = { x: 0, y: 0, scale: 1 };
+let dragState = null;
+
+const svg = document.querySelector('#graph');
+const list = document.querySelector('#list');
+const tooltip = document.querySelector('#tooltip');
+const details = document.querySelector('#details');
+const summary = document.querySelector('#summary');
+const nodeCount = document.querySelector('#nodeCount');
+const edgeCount = document.querySelector('#edgeCount');
+const graphTitle = document.querySelector('#graphTitle');
+const focusPill = document.querySelector('#focusPill');
+const searchInput = document.querySelector('#search');
+const resetViewButton = document.querySelector('#resetViewButton');
+
+document.querySelector('#searchButton').addEventListener('click', find);
+document.querySelector('#overviewButton').addEventListener('click', () => loadGraph());
+resetViewButton.addEventListener('click', resetViewport);
+searchInput.addEventListener('keydown', event => {
+	if (event.key === 'Enter') {
+		find();
+	}
+});
+svg.addEventListener('wheel', onWheel, { passive: false });
+svg.addEventListener('pointerdown', onPointerDown);
+svg.addEventListener('pointermove', onPointerMove);
+svg.addEventListener('pointerup', onPointerUp);
+svg.addEventListener('pointerleave', onPointerUp);
+
+async function loadGraph(id) {
+	focusNodeId = id || null;
+	currentQuery = '';
+	const url = '/graph' + (id ? '?node_id=' + encodeURIComponent(id) + '&depth=2&limit=150' : '');
+	latest = await fetch(url).then(response => response.json());
+	if (focusNodeId) {
+		selectNode(focusNodeId, false);
+	} else {
+		renderEmptyDetails();
+	}
+	draw();
+	renderList();
+	updateSummary();
+}
+
+function updateSummary() {
+	nodeCount.textContent = latest.nodes.length;
+	edgeCount.textContent = latest.edges.length;
+	summary.textContent = focusNodeId ? 'Focused neighborhood with one- and two-hop edges.' : 'Workspace overview across indexed files and symbols.';
+	graphTitle.textContent = focusNodeId ? 'Focused on ' + displayName(getNode(focusNodeId)) : 'Click a node to inspect its connected neighborhood.';
+	focusPill.textContent = focusNodeId ? 'Focused node' : 'Overview';
+}
+
+function draw() {
+	svg.replaceChildren();
+	const nodes = latest.nodes;
+	const edges = latest.edges;
+	const viewport = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+	applyViewport(viewport);
+	if (!focusNodeId && !currentQuery) {
+		drawLayerOverview(nodes, edges, viewport);
+		svg.append(viewport);
+		return;
+	}
+	const width = 1100;
+	const height = 760;
+	const center = { x: width / 2, y: height / 2 };
+	const positions = {};
+	const groups = {
+		file: nodes.filter(node => node.type === 'file'),
+		symbol: nodes.filter(node => node.type === 'symbol'),
+		module: nodes.filter(node => node.type === 'module'),
+		result: nodes.filter(node => node.type === 'result'),
+		other: nodes.filter(node => !['file', 'symbol', 'module', 'result'].includes(node.type)),
+	};
+	const anchors = {
+		file: { x: center.x - 250, y: center.y + 30 },
+		symbol: { x: center.x + 100, y: center.y + 20 },
+		module: { x: center.x, y: center.y - 220 },
+		result: { x: center.x - 80, y: center.y - 180 },
+		other: center,
+	};
+
+	Object.entries(groups).forEach(([type, items]) => {
+		const anchor = anchors[type] || center;
+		const radiusX = type === 'module' ? 180 : 220;
+		const radiusY = type === 'module' ? 90 : 150;
+		items.forEach((node, index) => {
+			const angle = (2 * Math.PI * index) / Math.max(items.length, 1);
+			const spread = items.length > 1 ? 1 : 0;
+			positions[node.id] = {
+				x: anchor.x + Math.cos(angle) * radiusX * spread,
+				y: anchor.y + Math.sin(angle) * radiusY * spread,
+			};
+		});
+	});
+
+	edges.forEach(edge => {
+		if (!positions[edge.src] || !positions[edge.dst]) {
+			return;
+		}
+		const line = el('line', 'edge ' + edgeClass(edge.label));
+		line.setAttribute('x1', positions[edge.src].x);
+		line.setAttribute('y1', positions[edge.src].y);
+		line.setAttribute('x2', positions[edge.dst].x);
+		line.setAttribute('y2', positions[edge.dst].y);
+		if (focusNodeId && (edge.src === focusNodeId || edge.dst === focusNodeId)) {
+			line.classList.add('active');
+		}
+		viewport.append(line);
+	});
+
+	nodes.forEach(node => {
+		const point = positions[node.id];
+		const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+		const circle = el('circle', 'node ' + node.type + (node.id === focusNodeId ? ' active' : ''));
+		const label = el('text', 'label');
+		const radius = node.id === focusNodeId ? 17 : 14;
+
+		circle.setAttribute('cx', point.x);
+		circle.setAttribute('cy', point.y);
+		circle.setAttribute('r', radius);
+		label.setAttribute('x', point.x + 18);
+		label.setAttribute('y', point.y + 4);
+		label.textContent = displayName(node).slice(0, 30);
+
+		group.addEventListener('mouseenter', event => showTooltip(node, event));
+		group.addEventListener('mousemove', event => moveTooltip(event));
+		group.addEventListener('mouseleave', hideTooltip);
+		group.addEventListener('click', () => selectNode(node.id, true));
+
+		group.append(circle, label);
+		viewport.append(group);
+	});
+	svg.append(viewport);
+}
+
+function drawLayerOverview(nodes, edges, viewport) {
+	const layers = buildLayers(nodes, edges);
+	const positions = {
+		'API Surface': { x: 80, y: 84 },
+		'Graph Core': { x: 395, y: 272 },
+		'Documentation': { x: 360, y: 86 },
+		'Editor Integration': { x: 795, y: 96 },
+		'History': { x: 735, y: 474 },
+		'Runtime Modules': { x: 810, y: 306 },
+		'Workspace Files': { x: 80, y: 332 },
+	};
+	const cardSize = { width: 222, height: 118 };
+	const linkMap = summarizeLayerLinks(layers, edges);
+
+	Object.values(linkMap).forEach(link => {
+		const src = positions[link.src];
+		const dst = positions[link.dst];
+		if (!src || !dst) {
+			return;
+		}
+		const path = el('path', 'layer-link');
+		const startX = src.x + cardSize.width / 2;
+		const startY = src.y + cardSize.height / 2;
+		const endX = dst.x + cardSize.width / 2;
+		const endY = dst.y + cardSize.height / 2;
+		const curve = Math.abs(endX - startX) * 0.35;
+		path.setAttribute('d', `M ${startX} ${startY} C ${startX + curve} ${startY}, ${endX - curve} ${endY}, ${endX} ${endY}`);
+		viewport.append(path);
+
+		const label = el('text', 'layer-link-label');
+		label.setAttribute('x', String((startX + endX) / 2));
+		label.setAttribute('y', String((startY + endY) / 2 - 8));
+		label.setAttribute('text-anchor', 'middle');
+		label.textContent = String(link.weight);
+		viewport.append(label);
+	});
+
+	layers.forEach(layer => {
+		const position = positions[layer.name] || { x: 90, y: 90 };
+		const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+		const rect = el('rect', 'layer-card');
+		rect.setAttribute('x', position.x);
+		rect.setAttribute('y', position.y);
+		rect.setAttribute('rx', '18');
+		rect.setAttribute('ry', '18');
+		rect.setAttribute('width', cardSize.width);
+		rect.setAttribute('height', cardSize.height);
+
+		const accent = el('rect', 'layer-accent');
+		accent.setAttribute('x', position.x + 14);
+		accent.setAttribute('y', position.y + 12);
+		accent.setAttribute('rx', '3');
+		accent.setAttribute('width', '38');
+		accent.setAttribute('height', '4');
+
+		const kicker = el('text', 'layer-kicker');
+		kicker.setAttribute('x', position.x + 16);
+		kicker.setAttribute('y', position.y + 28);
+		kicker.textContent = 'Layer';
+
+		const complexity = el('text', 'layer-meta');
+		complexity.setAttribute('x', position.x + cardSize.width - 14);
+		complexity.setAttribute('y', position.y + 28);
+		complexity.setAttribute('text-anchor', 'end');
+		complexity.textContent = layerComplexity(layer);
+
+		const title = el('text', 'layer-title');
+		title.setAttribute('x', position.x + 16);
+		title.setAttribute('y', position.y + 56);
+		title.textContent = layer.name;
+
+		const body = el('text', 'layer-body');
+		body.setAttribute('x', position.x + 16);
+		body.setAttribute('y', position.y + 76);
+		body.textContent = layerSummary(layer);
+
+		const files = el('text', 'layer-meta');
+		files.setAttribute('x', position.x + 16);
+		files.setAttribute('y', position.y + 103);
+		files.textContent = `${layer.fileCount} files · ${layer.nodes.length} nodes`;
+
+		group.addEventListener('mouseenter', event => showLayerTooltip(layer, event));
+		group.addEventListener('mousemove', event => moveTooltip(event));
+		group.addEventListener('mouseleave', hideTooltip);
+		group.addEventListener('click', () => selectLayer(layer));
+
+		group.append(rect, accent, kicker, complexity, title, body, files);
+		viewport.append(group);
+	});
+}
+
+function selectNode(nodeId, reloadGraph) {
+	focusNodeId = nodeId;
+	const node = getNode(nodeId);
+	renderDetails(node);
+	updateSummary();
+	if (reloadGraph) {
+		loadGraph(nodeId);
+		return;
+	}
+	draw();
+}
+
+function renderEmptyDetails() {
+	details.innerHTML = '<p class="hint">Select a node to see its metadata, source location, and connected edges.</p><div class="empty">No node selected.</div>';
+}
+
+function renderDetails(node) {
+	if (!node) {
+		renderEmptyDetails();
+		return;
+	}
+	const props = node.props || {};
+	const relatedEdges = latest.edges.filter(edge => edge.src === node.id || edge.dst === node.id);
+	const incoming = relatedEdges.filter(edge => edge.dst === node.id);
+	const outgoing = relatedEdges.filter(edge => edge.src === node.id);
+	const metadata = [
+		metaItem('ID', node.id),
+		metaItem('File', props.file || props.path || 'n/a'),
+		metaItem('Line', String(props.line || 'n/a')),
+		metaItem('Kind', props.kind || props.language || node.type || 'n/a'),
+		metaItem('Provenance', formatProvenance(props.provenance)),
+		metaItem('Connected edges', String(relatedEdges.length))
+	];
+	if (props.author) {
+		metadata.splice(4, 0, metaItem('Author', props.author));
+	}
+	if (props.email) {
+		metadata.splice(5, 0, metaItem('Email', props.email));
+	}
+	if (props.committed_at) {
+		metadata.splice(6, 0, metaItem('Committed', props.committed_at));
+	}
+	if (props.sha) {
+		metadata.splice(7, 0, metaItem('Commit', props.short_sha || props.sha));
+	}
+
+	details.innerHTML = [
+		'<h3 class="detail-title">' + escapeHtml(displayName(node)) + '</h3>',
+		'<div class="detail-type pill">' + escapeHtml(node.type) + '</div>',
+		'<div class="meta-list">',
+		metadata.join(''),
+		'</div>',
+		'<div class="card">',
+		'<div class="section-title">Preview</div>',
+		'<div>' + escapeHtml(props.ast_preview || props.name || props.path || 'No preview available.') + '</div>',
+		'</div>',
+		'<div class="card">',
+		'<div class="section-title">Incoming</div>',
+		edgeList(incoming, true),
+		'</div>',
+		'<div class="card">',
+		'<div class="section-title">Outgoing</div>',
+		edgeList(outgoing, false),
+		'</div>'
+	].join('');
+}
+
+function metaItem(label, value) {
+	return '<div class="meta-item"><strong>' + escapeHtml(label) + '</strong><div class="muted">' + escapeHtml(value) + '</div></div>';
+}
+
+function edgeList(edges, incoming) {
+	if (!edges.length) {
+		return '<div class="empty">No ' + (incoming ? 'incoming' : 'outgoing') + ' edges in this view.</div>';
+	}
+	return '<div class="edge-list">' + edges.map(edge => {
+		const otherId = incoming ? edge.src : edge.dst;
+		const other = getNode(otherId);
+		return '<button class="edge-item" type="button" data-node="' + escapeHtml(otherId) + '"><strong>' + escapeHtml(edge.label) + '</strong><div class="muted">' + escapeHtml(displayName(other)) + '</div></button>';
+	}).join('') + '</div>';
+}
+
+details.addEventListener('click', event => {
+	const button = event.target.closest('[data-node]');
+	if (!button) {
+		return;
+	}
+	selectNode(button.getAttribute('data-node'), true);
+});
+
+function renderList() {
+	list.innerHTML = '';
+	if (!focusNodeId && !currentQuery) {
+		buildLayers(latest.nodes, latest.edges)
+			.sort((left, right) => left.name.localeCompare(right.name))
+			.forEach(layer => {
+				const button = document.createElement('button');
+				button.className = 'node-item';
+				button.type = 'button';
+				button.innerHTML = '<strong>' + escapeHtml(layer.name) + '</strong><div class="muted">' + escapeHtml(layerSummary(layer)) + '</div>';
+				button.addEventListener('click', () => selectLayer(layer));
+				list.append(button);
+			});
+		return;
+	}
+	latest.nodes
+		.slice()
+		.sort((left, right) => displayName(left).localeCompare(displayName(right)))
+		.forEach(node => {
+			const button = document.createElement('button');
+			button.className = 'node-item';
+			button.type = 'button';
+			button.innerHTML = '<strong>' + escapeHtml(displayName(node)) + '</strong><div class="muted">' + escapeHtml(node.type) + '</div>';
+			button.addEventListener('click', () => selectNode(node.id, true));
+			list.append(button);
+		});
+}
+
+async function find() {
+	const q = searchInput.value.trim();
+	if (!q) {
+		return;
+	}
+	currentQuery = q;
+	focusNodeId = null;
+	const data = await fetch('/query/nl', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ q })
+	}).then(response => response.json());
+	latest = {
+		nodes: data.results.map(result => ({
+			id: result.node_id,
+			type: 'result',
+			props: {
+				name: result.node_id,
+				path: result.jump_to && result.jump_to.file ? result.jump_to.file : '',
+				line: result.jump_to && result.jump_to.line ? result.jump_to.line : '',
+				ast_preview: result.snippet || '',
+				provenance: result.provenance || {}
+			}
+		})),
+		edges: []
+	};
+	renderEmptyDetails();
+	draw();
+	renderList();
+	nodeCount.textContent = latest.nodes.length;
+	edgeCount.textContent = 0;
+	summary.textContent = 'Search results for "' + q + '". Click a result to open its live neighborhood.';
+	graphTitle.textContent = 'Search results';
+	focusPill.textContent = 'Search';
+}
+
+function showTooltip(node, event) {
+	const props = node.props || {};
+	const degree = latest.edges.filter(edge => edge.src === node.id || edge.dst === node.id).length;
+	tooltip.innerHTML = [
+		'<strong>' + escapeHtml(displayName(node)) + '</strong>',
+		'<div class="muted">' + escapeHtml(node.type) + (props.kind ? ' · ' + escapeHtml(props.kind) : '') + '</div>',
+		'<div style="margin-top:8px">' + escapeHtml(props.file || props.path || 'No path') + '</div>',
+		'<div class="muted">line ' + escapeHtml(String(props.line || 'n/a')) + ' · degree ' + escapeHtml(String(degree)) + '</div>'
+	].join('');
+	moveTooltip(event);
+	tooltip.classList.add('visible');
+}
+
+function showLayerTooltip(layer, event) {
+	const edgeTotal = layer.edgeCount;
+	tooltip.innerHTML = [
+		'<strong>' + escapeHtml(layer.name) + '</strong>',
+		'<div class="muted">' + escapeHtml(layerComplexity(layer)) + ' complexity</div>',
+		'<div style="margin-top:8px">' + escapeHtml(layerSummary(layer)) + '</div>',
+		'<div class="muted">' + escapeHtml(String(layer.fileCount)) + ' files · ' + escapeHtml(String(layer.nodes.length)) + ' nodes · ' + escapeHtml(String(edgeTotal)) + ' linked edges</div>'
+	].join('');
+	moveTooltip(event);
+	tooltip.classList.add('visible');
+}
+
+function moveTooltip(event) {
+	const bounds = svg.getBoundingClientRect();
+	const x = Math.min(bounds.width - 240, Math.max(16, event.clientX - bounds.left + 18));
+	const y = Math.min(bounds.height - 120, Math.max(16, event.clientY - bounds.top + 18));
+	tooltip.style.left = x + 'px';
+	tooltip.style.top = y + 'px';
+}
+
+function hideTooltip() {
+	tooltip.classList.remove('visible');
+}
+
+function getNode(nodeId) {
+	return latest.nodes.find(node => node.id === nodeId) || null;
+}
+
+function selectLayer(layer) {
+	const layerNodes = layer.nodes.filter(node => node.type === 'file' || node.type === 'symbol');
+	const preferred = layerNodes.find(node => node.type === 'file') || layerNodes[0];
+	if (preferred) {
+		selectNode(preferred.id, true);
+	}
+}
+
+function buildLayers(nodes, edges) {
+	const buckets = new Map();
+	for (const node of nodes) {
+		const name = layerName(node);
+		if (!buckets.has(name)) {
+			buckets.set(name, { name, nodes: [], paths: new Set(), edgeCount: 0 });
+		}
+		const bucket = buckets.get(name);
+		bucket.nodes.push(node);
+		const path = node.props && (node.props.file || node.props.path);
+		if (path) {
+			bucket.paths.add(path);
+		}
+	}
+	for (const edge of edges) {
+		const src = getNode(edge.src);
+		const dst = getNode(edge.dst);
+		const names = [src ? layerName(src) : null, dst ? layerName(dst) : null].filter(Boolean);
+		for (const name of names) {
+			if (buckets.has(name)) {
+				buckets.get(name).edgeCount += 1;
+			}
+		}
+	}
+	return Array.from(buckets.values()).map(bucket => ({
+		...bucket,
+		fileCount: bucket.paths.size
+	}));
+}
+
+function summarizeLayerLinks(layers, edges) {
+	const allowed = new Set(layers.map(layer => layer.name));
+	const links = {};
+	for (const edge of edges) {
+		const src = getNode(edge.src);
+		const dst = getNode(edge.dst);
+		if (!src || !dst) {
+			continue;
+		}
+		const srcLayer = layerName(src);
+		const dstLayer = layerName(dst);
+		if (srcLayer === dstLayer || !allowed.has(srcLayer) || !allowed.has(dstLayer)) {
+			continue;
+		}
+		const key = [srcLayer, dstLayer].sort().join('::');
+		if (!links[key]) {
+			links[key] = { src: srcLayer, dst: dstLayer, weight: 0 };
+		}
+		links[key].weight += 1;
+	}
+	return links;
+}
+
+function layerName(node) {
+	const path = ((node.props && (node.props.file || node.props.path)) || node.id || '').toLowerCase();
+	if (path.includes('api/')) {
+		return 'API Surface';
+	}
+	if (path.includes('indexer/')) {
+		return 'Graph Core';
+	}
+	if (path.includes('vscode-extension/')) {
+		return 'Editor Integration';
+	}
+	if (path.includes('docs/') || path.endsWith('.md')) {
+		return 'Documentation';
+	}
+	if (node.type === 'history_event' || node.type === 'author') {
+		return 'History';
+	}
+	if (node.type === 'module') {
+		return 'Runtime Modules';
+	}
+	return 'Workspace Files';
+}
+
+function layerSummary(layer) {
+	const topKinds = Object.entries(layer.nodes.reduce((acc, node) => {
+		const key = node.props && (node.props.kind || node.props.language || node.type) ? (node.props.kind || node.props.language || node.type) : node.type;
+		acc[key] = (acc[key] || 0) + 1;
+		return acc;
+	}, {}))
+		.sort((left, right) => right[1] - left[1])
+		.slice(0, 2)
+		.map(entry => entry[0]);
+	const sampleNames = layer.nodes
+		.slice()
+		.sort((left, right) => displayName(left).localeCompare(displayName(right)))
+		.slice(0, 2)
+		.map(node => displayName(node));
+	const parts = [];
+	if (topKinds.length) {
+		parts.push(topKinds.join(' + '));
+	}
+	if (sampleNames.length) {
+		parts.push('including ' + sampleNames.join(' and '));
+	}
+	return parts.length ? parts.join(' ') + '.' : 'Connected workspace layer.';
+}
+
+function layerComplexity(layer) {
+	const score = layer.nodes.length + Math.floor(layer.edgeCount / 2);
+	if (score >= 18) {
+		return 'dense';
+	}
+	if (score >= 8) {
+		return 'moderate';
+	}
+	return 'simple';
+}
+
+function displayName(node) {
+	if (!node) {
+		return 'Unknown node';
+	}
+	return node.props && (node.props.name || node.props.path || node.props.file) ? (node.props.name || node.props.path || node.props.file) : node.id;
+}
+
+function edgeClass(label) {
+	return (label || '').toLowerCase();
+}
+
+function el(tag, klass) {
+	const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+	element.setAttribute('class', klass);
+	return element;
+}
+
+function escapeHtml(value) {
+	return String(value)
+		.replaceAll('&', '&amp;')
+		.replaceAll('<', '&lt;')
+		.replaceAll('>', '&gt;')
+		.replaceAll('"', '&quot;')
+		.replaceAll("'", '&#39;');
+}
+
+function formatProvenance(provenance) {
+	if (!provenance || !Object.keys(provenance).length) {
+		return 'n/a';
+	}
+	const parts = [provenance.source_type || provenance.kind || 'unknown'];
+	if (provenance.extractor) {
+		parts.push(provenance.extractor);
+	}
+	if (provenance.path) {
+		parts.push(provenance.path + spanSuffix(provenance));
+	}
+	if (typeof provenance.confidence !== 'undefined') {
+		parts.push('confidence ' + provenance.confidence);
+	}
+	return parts.join(' · ');
+}
+
+function spanSuffix(provenance) {
+	if (!provenance.line) {
+		return '';
+	}
+	if (provenance.end_line && provenance.end_line !== provenance.line) {
+		return ':' + provenance.line + '-' + provenance.end_line;
+	}
+	return ':' + provenance.line;
+}
+
+function applyViewport(viewport) {
+	viewport.setAttribute('transform', `translate(${viewportTransform.x} ${viewportTransform.y}) scale(${viewportTransform.scale})`);
+}
+
+function resetViewport() {
+	viewportTransform = { x: 0, y: 0, scale: 1 };
+	draw();
+}
+
+function onWheel(event) {
+	event.preventDefault();
+	const factor = event.deltaY < 0 ? 1.08 : 0.92;
+	viewportTransform.scale = Math.max(0.55, Math.min(2.4, viewportTransform.scale * factor));
+	draw();
+}
+
+function onPointerDown(event) {
+	dragState = { x: event.clientX, y: event.clientY };
+	svg.setPointerCapture(event.pointerId);
+}
+
+function onPointerMove(event) {
+	if (!dragState) {
+		return;
+	}
+	viewportTransform.x += event.clientX - dragState.x;
+	viewportTransform.y += event.clientY - dragState.y;
+	dragState = { x: event.clientX, y: event.clientY };
+	draw();
+}
+
+function onPointerUp(event) {
+	if (dragState) {
+		dragState = null;
+		if (svg.hasPointerCapture(event.pointerId)) {
+			svg.releasePointerCapture(event.pointerId);
+		}
+	}
+}
+
+loadGraph();
+</script>
+</body>
+</html>
